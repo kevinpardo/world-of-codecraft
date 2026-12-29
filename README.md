@@ -68,6 +68,8 @@ tools/install.sh --integrations
   { "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/wocc-activity.py\" 2>/dev/null || true", "timeout": 5 }] }
   ```
 
+  On Windows, write `python` instead of `python3`, which may only be the Microsoft Store shortcut.
+
   The hook answers `{"async": true}` at once, so it never slows Claude down, and does
   nothing outside Herdr.
 

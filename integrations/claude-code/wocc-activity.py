@@ -4,7 +4,7 @@
 Claude Code hook (async, never blocks). Writes ~/.local/state/world-of-codecraft/<HC_TERMINAL_ID>.json, read by
 ~/.config/herdr-app/mods/world-of-codecraft/activite.js to pick the hero's scene while Herdr says "working".
 
-  act      pense (thinking) | eclaire (reading/searching) | code (editing) | commande (bash)
+  act      pense (thinking) | eclaire (reading/searching) | code (editing) | commande (bash, powershell)
            | test (running tests) | web (web search/fetch) | medite (compacting) | fini (turn over)
   outil    last tool name          t      last event (ms)       depuis  when act started (ms)
   coups    successful edits and commands this task (each one = a blow on the creature)
@@ -15,7 +15,13 @@ Claude Code hook (async, never blocks). Writes ~/.local/state/world-of-codecraft
 
 Outside Herdr (no HC_TERMINAL_ID) it does nothing. Subagents' own tool calls are ignored.
 """
-import fcntl, json, os, re, sys, time
+import json, os, re, sys, time
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 term = os.environ.get("HC_TERMINAL_ID")
 if not term:
@@ -30,11 +36,12 @@ print('{"async": true}', flush=True)
 DIR = os.path.expanduser("~/.local/state/world-of-codecraft")
 os.makedirs(DIR, exist_ok=True)
 path = os.path.join(DIR, f"{term}.json")
+SHELL = {"Bash", "PowerShell"}
 name = ev.get("hook_event_name", "")
 tool = ev.get("tool_name") or ""
 sub = bool(ev.get("agent_id"))
 now = int(time.time() * 1000)
-cmd = str((ev.get("tool_input") or {}).get("command") or "") if tool == "Bash" else ""
+cmd = str((ev.get("tool_input") or {}).get("command") or "") if tool in SHELL else ""
 # drop heredoc bodies and quoted strings: only the commands themselves count
 cmd = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?\n\s*\1\b", " ", cmd, flags=re.S)
 cmd = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", cmd)
@@ -54,22 +61,38 @@ def kind(t):
         return "code"
     if t in READ:
         return "eclaire"
-    if t == "Bash":
+    if t in SHELL:
         return "test" if TEST.search(cmd) else "commande"
     if t in WEB or (t.startswith("mcp__") and any(k in t for k in ("search", "fetch", "scrape", "exa", "firecrawl", "context7", "docs"))):
         return "web"
     return None  # Agent, TodoWrite, Skill, AskUserQuestion...: keep the current scene
 
 
-if name == "SessionEnd":
-    try:
-        os.remove(path)
-    except OSError:
-        pass
-    sys.exit(0)
+def lock(f):
+    """Waits for the lock; on Windows gives up after 1.5 s (the hook's timeout is 5 s)."""
+    if fcntl:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return True
+    end = time.monotonic() + 1.5
+    while True:
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.01)
+
 
 with open(os.path.join(DIR, ".lock"), "w") as lk:
-    fcntl.flock(lk, fcntl.LOCK_EX)
+    if not lock(lk):
+        sys.exit(0)
+    if name == "SessionEnd":  # under the lock, or an event being written would bring the file back
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        sys.exit(0)
     try:
         with open(path) as f:
             s = json.load(f)
@@ -97,7 +120,7 @@ with open(os.path.join(DIR, ".lock"), "w") as lk:
             act(k)
         s["outil"] = tool
     elif name == "PostToolUse":
-        if tool in EDIT or tool == "Bash":  # every successful edit or command is a blow on the creature
+        if tool in EDIT or tool in SHELL:  # every successful edit or command is a blow on the creature
             s["coups"] = s.get("coups", 0) + 1
         s["err"] = 0
         if TEST.search(cmd):
