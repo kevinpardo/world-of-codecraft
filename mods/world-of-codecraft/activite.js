@@ -74,6 +74,15 @@ export class Activites {
 
   /** Polls the activity files while some agent works; notifies only when something visible changes. */
   watch(cx, list, hidden, off = false) {
+    // The last agent can leave without another poll, even while animations are off.
+    const alive = new Set(list.map((a) => a.address));
+    for (const addr of this.alive ?? []) {
+      if (alive.has(addr)) continue;
+      this.scenes.delete(addr);
+      this.files.delete(addr);
+      this.hits.delete(addr);
+    }
+    this.alive = alive;
     this.list = list;
     this.off = off;
     const need = !hidden && !off && list.some((a) => a.status === "working" || this.scenes.has(a.address));
@@ -93,6 +102,7 @@ export class Activites {
         if (a.guard || a.status !== "working") { changed = this.apply(a, null, now) || changed; continue; }
         let s = null;
         try { s = JSON.parse((await readTextFile(`${dir}/${a.address}.json`)) ?? "null"); } catch { s = null; }
+        if (!this.alive.has(a.address)) continue; // closed during the read
         const old = this.files.get(a.address);
         if (JSON.stringify(old) !== JSON.stringify(s)) { this.files.set(a.address, s); changed = true; }
         changed = this.apply(a, s, now) || changed;
@@ -103,8 +113,6 @@ export class Activites {
         const flash = `${h && now - h.at < 900}:${Boolean(s?.errT && s.err > 0 && now - s.errT < 1500)}:${recent(s?.essai?.t, RESULT)}:${recent(s?.commitT, 4000)}:${recent(s?.pushT, 7000)}`;
         if (h && h.flash !== flash) { h.flash = flash; changed = true; }
       }
-      const alive = new Set((this.list ?? []).map((a) => a.address));
-      for (const k of [...this.scenes.keys()]) if (!alive.has(k)) { this.scenes.delete(k); changed = true; }
       // a felled creature's puff lasts 1.2 s
       for (const h of this.hits.values()) {
         const n = h.felled.length;
