@@ -5,7 +5,7 @@
 // the pane headers and the village all speak the same language. Force it with WOCC_LANG=fr|en in the
 // environment Herdr starts from, or with "lang": "fr" | "en" in a block's props.
 
-import { exec, shared, setShared, props } from "herdr";
+import { window as appWindow, exec, shared, setShared, props } from "herdr";
 
 const KEY = "wocc.lang";
 let asked = false;
@@ -23,7 +23,10 @@ export function detectLang(cx) {
   asked = true;
   cx.spawn(async () => {
     try {
-      const r = await exec("sh", ["-c",
+      const r = appWindow()?.platform === "windows"
+        ? await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+          "if ($env:WOCC_LANG) { $env:WOCC_LANG } else { (Get-UICulture).Name }"])
+        : await exec("sh", ["-c",
         'if [ -n "$WOCC_LANG" ]; then echo "$WOCC_LANG"; exit; fi; ' +
         '(defaults read -g AppleLanguages 2>/dev/null | sed -n 2p | tr -d " \\"(),"); ' +
         'echo "${LC_ALL:-${LC_MESSAGES:-$LANG}}"']);

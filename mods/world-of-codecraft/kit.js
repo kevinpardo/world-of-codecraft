@@ -4,7 +4,7 @@
 
 import { div, image, svg, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { home, readTextFile, panes } from "herdr";
+import { window as appWindow, home, readTextFile, panes } from "herdr";
 import { t, tbl } from "./i18n.js";
 
 export const ART = "mods/world-of-codecraft/art";
@@ -43,7 +43,8 @@ export function clip(s, n) {
 export function folder(cwd) {
   if (!cwd) return "";
   const h = home();
-  return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+  const inside = cwd.startsWith(h + "/") || (cwd.startsWith(h + "\\") && appWindow()?.platform === "windows");
+  return cwd === h ? "~" : inside ? "~" + cwd.slice(h.length) : cwd;
 }
 
 // ------------------------------------------------------------------ heroes
@@ -177,7 +178,8 @@ const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"
 /** A space as a district: its colors, charge and name. */
 export function district(sp) {
   const h = hash(sp.id);
-  const raw = String(sp.name ?? "");
+  const name = String(sp.name ?? "");
+  const raw = name.includes("\\") && appWindow()?.platform === "windows" ? name.replace(/\\/g, "/") : name;
   const nom = raw === "~" ? t("home") : raw.replace(/^~\//, "").split("/").pop();
   return {
     color: COLORS[h % COLORS.length],
