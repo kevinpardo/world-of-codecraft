@@ -74,7 +74,7 @@ export function classOf(program) {
   if (k.startsWith("claude")) return "mage";
   if (k === "codex") return "artificier";
   if (program?.shell || k === "shell") return "guerrier";
-  if (k.includes("gemini")) return "pretre";
+  if (k.includes("gemini") || k === "antigravity" || k === "agy") return "pretre";
   if (k.includes("opencode") || k === "pi" || k.includes("amp") || k.includes("cursor")) return "rodeur";
   return "voleur";
 }
